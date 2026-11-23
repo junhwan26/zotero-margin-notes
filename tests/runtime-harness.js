@@ -394,6 +394,21 @@ async function runSmoke(timers) {
       const malformedSource = await waitFor('invalid formula retains its source', () =>
         card(lowerLeft.key)?.querySelector('.mn-math-source'));
       check('invalid formulas display their exact delimited TeX source', malformedSource.textContent === '$\\oops{$');
+      // LaTeX delimiters, a multi-line environment, and font variants in Zotero's Gecko engine.
+      const latexSource = 'Loss \\(\\mathcal{L}\\) over \\(\\mathbb{R}\\)\n\n\\begin{aligned}\na &= b \\\\\n- c &= d\n\\end{aligned}';
+      internal._annotationManager.updateAnnotations(Cu.cloneInto([{ id: lowerLeft.key, comment: latexSource }], reader._iframeWindow));
+      await waitForPersistedComment(lowerLeft, latexSource);
+      const latexMath = await waitFor('native LaTeX-delimited formulas', () => {
+        const nodes = card(lowerLeft.key)?.querySelectorAll('.mn-comment math');
+        return nodes?.length === 3 && [...nodes];
+      });
+      check('\\(…\\) formulas render as MathML with Unicode font variants in the actual reader',
+        latexMath[0].textContent.includes('ℒ') && latexMath[1].textContent.includes('ℝ'),
+        { texts: latexMath.map(node => node.textContent) });
+      check('a multi-line aligned environment stays one display formula instead of a Markdown list',
+        latexMath[2].classList.contains('mn-math-display') && !card(lowerLeft.key).querySelector('.mn-comment li'));
+      check('formulas use a math font in the actual reader',
+        /STIX Two Math|Cambria Math|Latin Modern Math|math/.test(pdfWindow.getComputedStyle(latexMath[0]).fontFamily));
       check('formula rendering preserves the exact raw comment in native state and SQLite',
         currentAnnotation(lowerLeft.key).comment === formulaSource &&
         await Zotero.DB.valueQueryAsync('SELECT comment FROM itemAnnotations WHERE itemID = ?', [lowerLeft.id]) === formulaSource);

@@ -5,7 +5,7 @@
         {
           "version": "0.5.1",
           "update_link": "https://github.com/junhwan26/zotero-margin-notes/releases/download/v0.5.1/zotero-margin-notes-0.5.1.xpi",
-          "update_hash": "sha256:d2c20a5c4176ba994526a50cc098711b15a1defee17665e5f679b087b140fe2d",
+          "update_hash": "sha256:8f93e7c89d7b320ba1b26d9ea31a41492a96ad93dddf061db1a42117e5b7d089",
           "applications": {
             "zotero": {
               "strict_min_version": "9.0",

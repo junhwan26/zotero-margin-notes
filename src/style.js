@@ -85,8 +85,15 @@
     .mn-comment table { border-collapse:collapse; font-size:.92em; margin:.5em 0; }
     .mn-comment th, .mn-comment td { border:1px solid var(--mn-border); padding:3px 6px; }
     .mn-comment th { background:var(--mn-soft); }
-    .mn-comment .mn-math { font-size:1.08em; }
-    .mn-comment .mn-math-display { display:block; margin:.5em 0; overflow-x:auto; scrollbar-width:thin; }
+    /* MathML needs a font with math tables for fractions, radicals and large
+       operators; the card's UI font has none. macOS ships STIX Two Math and
+       Windows ships Cambria Math. The comment's wrap-anywhere would also split
+       formula tokens, so formulas keep normal wrapping. */
+    .mn-comment .mn-math { font-family:"STIX Two Math","Latin Modern Math","Cambria Math",math;
+      font-size:1.08em; overflow-wrap:normal; word-break:normal; }
+    .mn-comment .mn-math-display { display:block; margin:.5em 0; padding:2px 0; overflow-x:auto;
+      overflow-y:hidden; scrollbar-width:thin; }
+    .mn-comment pre:has(> .mn-math-source) { white-space:pre-wrap; }
 
     .mn-add { display:block; box-sizing:border-box; width:calc(100% - 20px); margin:0 10px 10px;
       padding:6px 9px; border:1px dashed var(--mn-border); border-radius:7px; background:transparent;

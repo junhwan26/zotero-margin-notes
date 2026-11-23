@@ -103,7 +103,7 @@ Double-click a comment to edit its original Markdown, then save to return to the
 
 Task markers, blockquotes, and tables are also supported. Links with safe URLs open outside the PDF reader. Arbitrary raw HTML is not executed, and image syntax remains literal text. Existing Zotero rich-text tags receive compatible display conversion and still use Zotero's native editor; HTML inside Markdown code stays literal. This is a compact Markdown subset; full CommonMark is not supported.
 
-Formulas use TeX between dollar signs: `$E = mc^2$` inline, `$$\sum_i x_i$$` on its own line. A dollar sign followed by a space or a closing one followed by a digit stays ordinary text, so `$5 or $10` is not a formula. Formulas are drawn as MathML by a bundled [KaTeX](https://katex.org/) 0.16.22 (MIT); no fonts or network access are involved.
+Formulas use TeX: `$E = mc^2$` or `\(E = mc^2\)` inline, and `$$\sum_i x_i$$` or `\[\sum_i x_i\]` as a display formula. Environments such as `\begin{align} … \end{align}`, `cases`, and `pmatrix` work on their own, and a display formula may span several lines, including lines that would otherwise look like Markdown lists or headings. Font commands such as `\mathbb`, `\mathcal`, and `\mathbf` show their letters (ℝ, ℒ, 𝐱). A dollar sign followed by a space or a closing one followed by a digit stays ordinary text, so `$5 or $10` is not a formula. Formulas are drawn as MathML by a bundled [KaTeX](https://katex.org/) 0.16.22 (MIT); no fonts or network access are involved.
 
 ## Compatibility
 
