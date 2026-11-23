@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1 - Unreleased
+
+- Hide Zotero's own "Add comment" popup when a margin card already shows the clicked annotation, so the two no longer overlap. Annotations without a visible card (image or ink annotations, or no room in the margin) keep the popup, and turning margin notes off brings it back.
+- Add **Hide Zotero's comment popup when the margin card shows the same annotation** to the Margin Notes settings pane (on by default).
+- Render LaTeX's own delimiters `\(…\)` and `\[…\]`, and environments such as `align`, `equation`, `cases`, and `pmatrix` written without `$$`. Previously `\(x\)` showed as `(x)`.
+- Keep a display formula that starts a line together across lines, so formula lines that look like Markdown (`- c &= d`, `# …`) or blank lines no longer break it.
+- Show `\mathbb`, `\mathcal`, `\mathfrak`, `\mathbf` and similar as Unicode math letters (ℝ, ℒ, 𝔤, 𝐱); Zotero's Firefox engine ignores MathML `mathvariant` and showed plain letters.
+- Draw formulas with a math font (STIX Two Math on macOS, Cambria Math on Windows), keep `\Large`, `\big` sizing and `\color`, and stop the comment's wrap-anywhere rule from splitting formula tokens.
+
 ## 0.5.0 - 2026-11-11
 
 - Add a comment from the margin: selecting a highlight, underline, or note without a comment shows a card with **+ Add a note**.

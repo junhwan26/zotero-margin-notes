@@ -39,6 +39,51 @@
     return null;
   }
 
+  // LaTeX's own delimiters: \(inline\) and \[display\]. The closing pair must
+  // not be escaped, and an empty formula stays text.
+  function bracketMathAt(source, start, budget) {
+    const display = source[start + 1] === "[";
+    const close = display ? "\\]" : "\\)";
+    for (let i = start + 2; i < source.length - 1; i++) {
+      if (--budget.remaining < 0) return null;
+      if (source[i] !== "\\") continue;
+      if (source[i + 1] === close[1]) {
+        const value = source.slice(start + 2, i).trim();
+        return value ? { value, display, end: i + 2 } : null;
+      }
+      i++;
+    }
+    return null;
+  }
+
+  // Environments KaTeX renders on their own, written without $$ around them.
+  const MATH_ENVIRONMENT = /^ {0,3}\\begin\{((?:equation|align|alignat|gather|multline|flalign|eqnarray)\*?|aligned|gathered|split|cases|[pbBvV]?matrix|CD)\}/;
+
+  // A display formula that starts a line keeps its lines together, so a
+  // formula line such as "- c &= d" or a blank line never becomes Markdown.
+  function displayMathBlock(lines, start) {
+    const first = lines[start];
+    const opening = /^ {0,3}(\$\$|\\\[)/.exec(first);
+    const environment = opening ? null : MATH_ENVIRONMENT.exec(first);
+    if (!opening && !environment) return null;
+    const closing = opening ? (opening[1] === "$$" ? "$$" : "\\]") : "\\end{" + environment[1] + "}";
+    const begin = opening ? first.indexOf(opening[1]) + opening[1].length : 0;
+    const collected = [];
+    for (let i = start; i < lines.length && i - start < 400; i++) {
+      const line = i === start ? first.slice(begin) : lines[i];
+      const end = line.indexOf(closing);
+      if (end === -1) { collected.push(line); continue; }
+      // Text after the closing delimiter makes this an inline formula instead.
+      if (line.slice(end + closing.length).trim()) return null;
+      collected.push(opening ? line.slice(0, end) : line);
+      const value = collected.join("\n").trim();
+      if (!value) return null;
+      return { node: { type: "mathBlock", value,
+        source: lines.slice(start, i + 1).join("\n") }, next: i + 1 };
+    }
+    return null;
+  }
+
   function safeURL(value) {
     if (typeof value !== "string" || !value || /[\s\u0000-\u001f\u007f-\u009f<>\\]/.test(value)) return null;
     if (/^https?:\/\/[^/?#]+(?:[/?#].*)?$/i.test(value) || /^mailto:[^?]+(?:\?.*)?$/i.test(value)) return value;
@@ -144,6 +189,14 @@
       // A malformed delimiter-heavy note must still finish promptly and retain text.
       if (--budget.remaining < 0) { pushText(nodes, source.slice(cursor)); break; }
       const character = source[cursor];
+      if (mathMode && character === "\\" && (source[cursor + 1] === "(" || source[cursor + 1] === "[")) {
+        const match = bracketMathAt(source, cursor, budget);
+        if (match) {
+          nodes.push({ type: "math", value: match.value, display: match.display, source: source.slice(cursor, match.end) });
+          cursor = match.end;
+          continue;
+        }
+      }
       if (character === "\\" && (punctuation.test(source[cursor + 1] || "") || source[cursor + 1] === "\n")) {
         if (source[cursor + 1] === "\n") nodes.push({ type: "break" });
         else pushText(nodes, source[cursor + 1]);
@@ -271,6 +324,8 @@
     while (i < lines.length) {
       const line = lines[i];
       if (!line.trim()) { i++; continue; }
+      const display = mathMode ? displayMathBlock(lines, i) : null;
+      if (display) { result.push(display.node); i = display.next; continue; }
       const opening = fence(line);
       if (opening && !(opening[1][0] === "`" && opening[2].includes("`"))) {
         const marker = opening[1][0];
@@ -393,6 +448,19 @@
       if (node.type === "text" || node.type === "html") {
         const value = node.type === "text" && typeof options.decodeText === "function" ? options.decodeText(node.value) : node.value;
         parent.appendChild(doc.createTextNode(value));
+        continue;
+      }
+      if (node.type === "mathBlock") {
+        const rendered = typeof options.renderMath === "function" ? options.renderMath(node.value, true) : null;
+        if (rendered) parent.appendChild(rendered);
+        else {
+          const fallback = doc.createElement("pre");
+          const code = doc.createElement("code");
+          code.className = "mn-math-source";
+          code.textContent = node.source;
+          fallback.appendChild(code);
+          parent.appendChild(fallback);
+        }
         continue;
       }
       if (node.type === "math") {

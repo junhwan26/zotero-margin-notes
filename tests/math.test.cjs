@@ -40,9 +40,44 @@ test('prices, escaped dollars, and code are never mistaken for formulas', () => 
 });
 
 test('display formulas may span lines and keep TeX backslashes', () => {
-  const [node] = inlineNodes('$$\n\\frac{a}{b} \\$\n$$', { math: true });
-  assert.deepEqual(node, { type: 'math', value: '\\frac{a}{b} \\$', display: true, source: '$$\n\\frac{a}{b} \\$\n$$' });
+  const [block] = parse('$$\n\\frac{a}{b} \\$\n$$', { math: true });
+  assert.deepEqual(block, { type: 'mathBlock', value: '\\frac{a}{b} \\$', source: '$$\n\\frac{a}{b} \\$\n$$' });
   assert.ok(inlineNodes('$$ $$', { math: true }).every(item => item.type !== 'math'));
+});
+
+test('LaTeX delimiters \\( \\) and \\[ \\] are formulas, not escaped brackets', () => {
+  const nodes = inlineNodes('a \\(x^2\\) b \\[y\\] c', { math: true });
+  assert.deepEqual(nodes.filter(node => node.type === 'math').map(node => [node.value, node.display]), [['x^2', false], ['y', true]]);
+  assert.equal(nodes.find(node => node.type === 'math').source, '\\(x^2\\)');
+  assert.deepEqual(parse('\\[\\sum_i x_i\\]', { math: true })[0], { type: 'mathBlock', value: '\\sum_i x_i', source: '\\[\\sum_i x_i\\]' });
+  // An escaped backslash before the bracket is literal text, and so is everything with math off.
+  assert.ok(inlineNodes('escaped \\\\(x\\\\)', { math: true }).every(node => node.type !== 'math'));
+  assert.deepEqual(inlineNodes('\\(x\\)'), [{ type: 'text', value: '(x)' }]);
+});
+
+test('a display formula keeps Markdown-looking lines and blank lines inside it', () => {
+  const source = '$$\n\\begin{aligned}\na &= b \\\\\n- c &= d\n\n# e &= f\n\\end{aligned}\n$$\nafter';
+  const [block, paragraph] = parse(source, { math: true });
+  assert.equal(block.type, 'mathBlock');
+  assert.equal(block.value, '\\begin{aligned}\na &= b \\\\\n- c &= d\n\n# e &= f\n\\end{aligned}');
+  assert.equal(paragraph.type, 'paragraph');
+  assert.equal(paragraph.children[0].value, 'after');
+  // Math off: the same lines stay ordinary Markdown.
+  assert.ok(parse(source).some(node => node.type === 'list'));
+});
+
+test('LaTeX environments render without $$ and unclosed ones stay text', () => {
+  for (const environment of ['equation', 'equation*', 'align', 'align*', 'gather', 'cases', 'pmatrix', 'aligned']) {
+    const source = `\\begin{${environment}}\nx &= 1\n\\end{${environment}}`;
+    assert.deepEqual(parse(source, { math: true })[0], { type: 'mathBlock', value: source, source }, environment);
+  }
+  assert.equal(parse('\\begin{equation}\nx = 1', { math: true })[0].type, 'paragraph');
+  assert.equal(parse('\\begin{itemize}\nx\n\\end{itemize}', { math: true })[0].type, 'paragraph');
+  assert.equal(parse('$$\nunclosed', { math: true })[0].type, 'paragraph');
+  // Text after the closing delimiter keeps the formula inline in its paragraph.
+  const [paragraph] = parse('$$x$$ then text', { math: true });
+  assert.equal(paragraph.type, 'paragraph');
+  assert.deepEqual(paragraph.children[0], { type: 'math', value: 'x', display: true, source: '$$x$$' });
 });
 
 test('a formula the renderer rejects is shown as its exact source', () => {
@@ -117,4 +152,37 @@ test('formula nodes are rebuilt from allowlisted MathML, dropping everything els
   assert.deepEqual(semantics.children.map(child => child.name), ['mi']);
   assert.deepEqual(semantics.children[0].attributes, { mathvariant: 'normal' });
   assert.deepEqual(semantics.children[0].children, [{ text: 'x' }]);
+});
+
+test('font variants become Unicode math letters so engines that ignore mathvariant still show them', () => {
+  const { MarginNotesMath } = mathScope();
+  const node = (localName, attributes = {}, childNodes = []) => ({ nodeType: 1, localName, namespaceURI: MATHML,
+    attributes: Object.entries(attributes).map(([name, value]) => ({ name, value })),
+    getAttribute: name => attributes[name] ?? null, childNodes });
+  const text = nodeValue => ({ nodeType: 3, nodeValue });
+  const parsedMath = node('math', {}, [node('mrow', {}, [
+    node('mi', { mathvariant: 'double-struck' }, [text('R')]),
+    node('mi', { mathvariant: 'double-struck' }, [text('E')]),
+    node('mi', { mathvariant: 'script' }, [text('L')]),
+    node('mi', { mathvariant: 'fraktur' }, [text('g')]),
+    node('mstyle', { mathvariant: 'bold' }, [node('mi', {}, [text('x')]), node('mn', {}, [text('12')])]),
+    node('mtext', { mathvariant: 'bold' }, [text('정확도 A')]),
+    node('mi', { mathvariant: 'normal' }, [text('sin')]),
+    node('mi', {}, [text('y')]),
+  ])]);
+  class Built {
+    constructor(name) { this.name = name; this.attributes = {}; this.children = []; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    appendChild(child) { this.children.push(child); return child; }
+  }
+  const doc = { createElementNS: (_namespace, name) => new Built(name), createTextNode: value => ({ text: value }),
+    defaultView: { DOMParser: class { parseFromString() { return { querySelector: () => parsedMath }; } } } };
+  const leaves = MarginNotesMath.render(doc, 'x', false).children[0].children;
+  const textOf = item => item.children.map(child => child.text ?? textOf(child)).join('');
+  assert.deepEqual(leaves.map(textOf), ['ℝ', '𝔼', 'ℒ', '𝔤', '𝐱𝟏𝟐', '정확도 𝐀', 'sin', 'y']);
+  // Converted letters are not styled again; ordinary identifiers keep their defaults.
+  assert.equal(leaves[0].attributes.mathvariant, 'normal');
+  assert.equal(leaves[4].attributes.mathvariant, undefined);
+  assert.equal(leaves[6].attributes.mathvariant, 'normal');
+  assert.equal(leaves[7].attributes.mathvariant, undefined);
 });

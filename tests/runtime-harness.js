@@ -101,8 +101,8 @@ async function runSmoke(timers) {
         const candidate = preferencesWindow.document;
         return candidate?.querySelector('[preference="extensions.margin-notes.fontSize"]') && candidate;
       });
-      check('the native settings pane loads all eleven production preference controls',
-        preferencesDoc.querySelectorAll('[preference^="extensions.margin-notes."]').length === 11);
+      check('the native settings pane loads all twelve production preference controls',
+        preferencesDoc.querySelectorAll('[preference^="extensions.margin-notes."]').length === 12);
       // Zotero binds preference values after the controls exist; wait for that
       // binding instead of reading the input while it is still empty.
       const fontSizeInput = preferencesDoc.querySelector('[preference="extensions.margin-notes.fontSize"]');
@@ -208,10 +208,39 @@ async function runSmoke(timers) {
       await sleep(visualHold * 1000);
     }
 
+    // These native checks type into Zotero's own comment popup, so keep it
+    // visible here; the popup-hiding default is checked separately below.
+    Zotero.Prefs.set('extensions.margin-notes.hideNativePopup', false, true);
+    plugin.applySettings();
     await native.runCore('native with margin notes enabled');
     await native.runFocusTransitions({ card, id: left.key, toggle: reader._iframeWindow.document.querySelector('.mn-toggle') });
     reader._iframeWindow.document.querySelector('.mn-fit').click();
     await waitFor('margin cards after native regression checks', () => card(left.key) && card(right.key));
+    await mark('checking Zotero comment popup beside margin cards');
+    const outerWindow = reader._iframeWindow;
+    const popupShown = () => {
+      const popup = outerWindow.document.querySelector('.annotation-popup');
+      return !!popup && outerWindow.getComputedStyle(popup).display !== 'none';
+    };
+    Zotero.Prefs.set('extensions.margin-notes.hideNativePopup', true, true);
+    plugin.applySettings();
+    const popupTarget = internal._state.annotations.find(annotation => annotation.id === left.key);
+    await native.dismissSelection();
+    await native.selectAnnotation(popupTarget, 'Zotero popup beside its margin card');
+    await waitFor('Zotero comment popup state for a carded annotation',
+      () => internal._state.primaryViewAnnotationPopup?.annotation?.id === left.key);
+    await settle();
+    check('Zotero comment popup is hidden while the margin card shows the same annotation',
+      !!outerWindow.document.querySelector('.annotation-popup') && !popupShown() && !!card(left.key),
+      { attribute: outerWindow.document.documentElement.getAttribute('data-mn-native-popup') });
+    await native.dismissSelection();
+    plugin.setEnabled(false);
+    await native.selectAnnotation(popupTarget, 'Zotero popup with margin notes off');
+    await waitFor('Zotero comment popup after turning margin notes off', popupShown);
+    check('Zotero comment popup returns when margin notes are off', true);
+    await native.dismissSelection();
+    plugin.setEnabled(true);
+    await waitFor('margin cards after Zotero popup checks', () => card(left.key) && card(right.key));
 
     await mark('editing a persisted annotation comment');
     left.annotationComment = 'EDITED: updated in the Zotero database.';
@@ -365,6 +394,21 @@ async function runSmoke(timers) {
       const malformedSource = await waitFor('invalid formula retains its source', () =>
         card(lowerLeft.key)?.querySelector('.mn-math-source'));
       check('invalid formulas display their exact delimited TeX source', malformedSource.textContent === '$\\oops{$');
+      // LaTeX delimiters, a multi-line environment, and font variants in Zotero's Gecko engine.
+      const latexSource = 'Loss \\(\\mathcal{L}\\) over \\(\\mathbb{R}\\)\n\n\\begin{aligned}\na &= b \\\\\n- c &= d\n\\end{aligned}';
+      internal._annotationManager.updateAnnotations(Cu.cloneInto([{ id: lowerLeft.key, comment: latexSource }], reader._iframeWindow));
+      await waitForPersistedComment(lowerLeft, latexSource);
+      const latexMath = await waitFor('native LaTeX-delimited formulas', () => {
+        const nodes = card(lowerLeft.key)?.querySelectorAll('.mn-comment math');
+        return nodes?.length === 3 && [...nodes];
+      });
+      check('\\(…\\) formulas render as MathML with Unicode font variants in the actual reader',
+        latexMath[0].textContent.includes('ℒ') && latexMath[1].textContent.includes('ℝ'),
+        { texts: latexMath.map(node => node.textContent) });
+      check('a multi-line aligned environment stays one display formula instead of a Markdown list',
+        latexMath[2].classList.contains('mn-math-display') && !card(lowerLeft.key).querySelector('.mn-comment li'));
+      check('formulas use a math font in the actual reader',
+        /STIX Two Math|Cambria Math|Latin Modern Math|math/.test(pdfWindow.getComputedStyle(latexMath[0]).fontFamily));
       check('formula rendering preserves the exact raw comment in native state and SQLite',
         currentAnnotation(lowerLeft.key).comment === formulaSource &&
         await Zotero.DB.valueQueryAsync('SELECT comment FROM itemAnnotations WHERE itemID = ?', [lowerLeft.id]) === formulaSource);
